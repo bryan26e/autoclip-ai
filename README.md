@@ -82,7 +82,7 @@ AutoClip AI es gratis y se sostiene con donaciones. Si te sirve,
 puedes apoyar su desarrollo:
 
 - GitHub Sponsors: https://github.com/sponsors/bryan26e
-- PayPal: donaciones al correo danielbarrios0826@gmail.com
+- PayPal: [donar](https://www.paypal.com/donate/?business=danielbarrios0826@gmail.com&currency_code=USD)
 
 ## Licencia
 
