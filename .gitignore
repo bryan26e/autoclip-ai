@@ -1,0 +1,31 @@
+# AutoClip AI — archivos que nunca se publican ni se suben al repo.
+# Entorno y cachés de Python
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+
+# Construcción del .exe (opcional, local)
+dist/
+build/
+*.spec
+
+# Datos locales de la app (nunca se publican)
+clips/
+*.log
+preferences.json
+monitor_config.json
+monitor_state.json
+license.json
+trial.json
+logos/
+
+# Claves: la privada del modelo de venta antiguo (v2.1.0) y cualquier
+# clave futura. La licencia de pago está desactivada desde v2.2.0-open,
+# pero estos archivos no deben salir jamás de la máquina local.
+*.pem
+tools/seller_private.pem
+tools/test_license_owner.txt
+# Herramientas locales del autor (incluido tools/make_release.py,
+# que solo arma el ZIP): no forman parte del repo público.
+tools/

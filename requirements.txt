@@ -1,0 +1,24 @@
+# AutoClip AI — dependencias fijadas (v2.2.0-open, 2026-12-01)
+#
+# Cada paquete está fijado a una versión exacta para que la instalación
+# de quien lo instale sea idéntica a la verificada, sin sorpresas por
+# una actualización que rompa algo. No se usa `pip install -U` en
+# ningún script: para subir una versión hay que editar este archivo,
+# verificar las pruebas y publicar una nueva versión de la app.
+#
+# Verificado el 2026-12-01 en esta máquina (Python 3.12.3): las seis
+# se instalan juntas y la suite completa pasa. Todas declaran
+# compatibilidad con Python 3.11, que es la versión que exige el
+# instalador (verificado en los metadatos de PyPI: streamlit >=3.11,
+# faster-whisper >=3.9, yt-dlp >=3.11, psutil >=3.6, numpy >=3.11,
+# Pillow >=3.11).
+#
+# OJO con numpy: la última versión (2.5.5) exige Python >=3.12 y NO
+# sirve en Python 3.11. Por eso se fija 2.3.5, la última de la rama
+# 2.3, que soporta 3.11 y 3.12.
+streamlit==1.67.0
+faster-whisper==1.2.1
+yt-dlp[default]==2026.11.23
+psutil==7.2.2
+numpy==2.3.5
+Pillow==13.0.0

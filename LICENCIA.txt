@@ -1,0 +1,14 @@
+AutoClip AI — Licencia
+======================
+
+AutoClip AI es código abierto bajo la licencia MIT.
+
+La licencia completa está en el archivo LICENSE de este repositorio.
+En resumen: puedes usar, copiar, modificar y distribuir el programa
+gratis, incluso con fines comerciales, siempre que incluyas el aviso
+de copyright y la licencia MIT. El programa se ofrece "como está",
+sin garantías.
+
+La licencia de pago y la prueba de 3 clips de la v2.1.0 quedaron
+desactivadas en la v2.2.0-open: ya no hay claves, ni bloqueo, ni
+límite de clips.
