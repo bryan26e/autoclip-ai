@@ -49,6 +49,9 @@ def start_monitor(r,root,state,stop,config):
     r['proc']=None
     try:
         stop.unlink(missing_ok=True)
+        # Arranque manual nuevo: los contadores acumulados de ciclos
+        # anteriores (reinicio limpio v2.2.3) se borran, empiezan en 0.
+        (root/'monitor_totals.json').unlink(missing_ok=True)
         atomic_write(root/'monitor_config.json',config)
         atomic_write(state,dict(running=True,capture='Iniciando',analysis='Pendiente',clips=0,captured=0))
         r['log']=open(root/'monitor.log','a',encoding='utf-8')

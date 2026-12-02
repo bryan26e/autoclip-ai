@@ -1,11 +1,55 @@
 from preferences import capture_config
 from smart import scan, events, resources, trim_silence, peak_start, complete_idea, MODES
 import datetime
-import argparse, json, time, tempfile, uuid, re, subprocess, threading, queue, hashlib
+import argparse, json, os, sys, time, tempfile, uuid, re, subprocess, threading, queue, hashlib
 from pathlib import Path
 from studio import expire_clips, best_frame_time
 from engine import ROOT, OUT, capture_source, run, model, ass_file, av_offset, audio_correction_filter, delay_filter, measure_clip_offset, SYNC_TOLERANCE
 STATE=ROOT/'monitor_state.json'; STOP=ROOT/'monitor.stop'
+TOTALS=ROOT/'monitor_totals.json'
+# Reinicio limpio (v2.2.3): el desfase crece con la sesión — los 2
+# primeros intervalos/clips salen bien y los demás se desincronizan.
+# Cada ciclo captura/procesa 2 y luego para, descansa y arranca de
+# nuevo como recién iniciado (proceso nuevo, modelo de voz nuevo,
+# medición de desfase nueva). Los contadores de clips/capturas se
+# guardan en disco antes del reinicio y se retoman al arrancar.
+CLEAN_RESTART_EVERY=2
+CLEAN_RESTART_PAUSE_S=10
+CLEAN_RESTART_CLIP_PAUSE_S=5
+
+def load_totals(root=ROOT):
+    """Clips y capturas acumulados de ciclos anteriores (0, 0) si no hay."""
+    try:
+        d=json.loads((Path(root)/'monitor_totals.json').read_text(encoding='utf-8'))
+        return int(d.get('clips',0)), int(d.get('captured',0))
+    except (OSError,ValueError,TypeError,AttributeError):
+        return 0,0
+
+def save_totals(root, clips, captured):
+    try: atomic(Path(root)/'monitor_totals.json',{'clips':int(clips),'captured':int(captured)})
+    except OSError: pass
+
+def clean_restart_due(count, remaining):
+    """True cuando toca el reinicio limpio: cada 2 y aún queda trabajo."""
+    return count>0 and count%CLEAN_RESTART_EVERY==0 and remaining>0
+
+def restart_command(root=ROOT):
+    """Comando que relanza el monitor con su misma configuración."""
+    config=Path(root)/'monitor_config.json'
+    if getattr(sys,'frozen',False):
+        return [sys.executable,'--worker',str(config)]
+    return [sys.executable,str(Path(__file__).resolve()),str(config)]
+
+def fresh_restart(root=ROOT, pause=CLEAN_RESTART_PAUSE_S, _sleep=time.sleep, _exec=os.execv):
+    """Pausa y reemplaza este proceso por uno nuevo (nunca vuelve).
+
+    Si el usuario pidió detener el monitor durante la pausa, no se
+    reinicia: se vuelve sin hacer nada y el monitor termina normal.
+    """
+    _sleep(pause)
+    if (Path(root)/'monitor.stop').exists(): return
+    argv=restart_command(root)
+    _exec(argv[0],argv)
 PROFILES={'Facebook Reels':(1080,1920),'Instagram Reels':(1080,1920),'Instagram Feed':(1080,1350),'TikTok':(1080,1920),'X vertical':(1080,1920),'X horizontal':(1920,1080)}
 
 def atomic(path,data):
@@ -25,6 +69,7 @@ def process(video, cfg, whisper, seen, status, language_state=None, spans=None):
     """
     from subtitles import recognize
     if language_state is None: language_state={}
+    whisper_was_none = whisper is None
     # v2.2.0-open: código abierto, gratis y sin límite. La licencia
     # de pago y la prueba de 3 clips de la v2.1.0 están desactivadas:
     # nada aquí comprueba licencias (license.py es legacy sin uso).
@@ -122,7 +167,7 @@ def process(video, cfg, whisper, seen, status, language_state=None, spans=None):
     job=OUT/uuid.uuid4().hex[:10]; results=[]; count=0
     accepted=[]
     used_titles=set()
-    for c in picks:
+    for idx, c in enumerate(picks):
         if any(max(0,min(c['end'],x['end'])-max(c['start'],x['start']))>0.25*min(c['end']-c['start'],x['end']-x['start']) for x in accepted): continue
         if count>=cfg['limit']: break
         # Per-clip sync (v2.0.47): the offset drifts during a live
@@ -223,6 +268,20 @@ def process(video, cfg, whisper, seen, status, language_state=None, spans=None):
                           (base_time+datetime.timedelta(seconds=c['end'])).timestamp()))
         if len(seen)>200: seen.pop(next(iter(seen)))
         count+=1
+        # Reinicio limpio (v2.2.3, video publicado): cada 2 clips, si
+        # quedan más, pausa y arranca el audio como nuevo — se
+        # recarga el modelo de voz y se vuelve a medir el desfase de
+        # la fuente, en vez de seguir con el estado acumulado.
+        if clean_restart_due(count, len(picks)-idx-1):
+            status('Pausa: reinicio limpio del audio…')
+            time.sleep(cfg.get('clean_restart_pause_s', CLEAN_RESTART_CLIP_PAUSE_S))
+            if whisper_was_none:
+                lazy_model.cache_clear(); whisper=None
+            offset=av_offset(video); correction=audio_correction_filter(offset)
+            parts=[p for p in (manual,correction) if p]
+            audio_af=','.join(parts)+',aresample=async=1' if parts else 'aresample=async=1'
+            export_af=audio_af+',loudnorm=I=-14:TP=-1.5:LRA=11'
+            if abs(offset)>0.08: status(f'Desfase medido de nuevo: {offset:+.2f} s')
     return count
 
 from interval_diagnostics import report, safe_unlink, access_restricted
@@ -279,7 +338,9 @@ def overlap_tail(prev_path, current_path, tail_seconds, tmpdir):
 
 
 def monitor(cfg):
-    q=queue.Queue(maxsize=6); done=threading.Event(); stats={'running':True,'captured':0,'clips':0,'pending':0,'queue_capacity':6,'capture':'Iniciando','analysis':'Esperando intervalo','error':''}; lock=threading.Lock()
+    _total_clips,_total_captured=load_totals()
+    cycle={'restart_due':False}
+    q=queue.Queue(maxsize=6); done=threading.Event(); stats={'running':True,'captured':_total_captured,'clips':_total_clips,'pending':0,'queue_capacity':6,'capture':'Iniciando','analysis':'Esperando intervalo','error':''}; lock=threading.Lock()
     def update(**kw):
         with lock:
             stats.update(kw); stats['pending']=q.qsize()
@@ -289,9 +350,15 @@ def monitor(cfg):
                 report('Estado del monitor',e)
     def stop(): return STOP.exists() or done.is_set()
     def producer(td):
-        consecutive=0
+        consecutive=0; cycle_captured=0
         try:
             while not stop():
+                # Reinicio limpio (v2.2.3): 2 intervalos por ciclo.
+                # Cuando se capturaron 2, el productor se detiene, el
+                # consumidor termina los pendientes y el monitor se
+                # reinicia como recién arrancado (ver abajo).
+                if cycle_captured>=CLEAN_RESTART_EVERY:
+                    cycle['restart_due']=True; break
                 expire_clips()
                 if resources()['free']<5: update(capture='Disco bajo: captura pausada'); time.sleep(5); continue
                 if q.full(): update(capture='Cola llena: procesando pendientes; captura en pausa'); time.sleep(2); continue
@@ -299,7 +366,7 @@ def monitor(cfg):
                 try:
                     snapshot=capture_config(cfg,ROOT/'preferences.json')
                     update(capture='Capturando intervalo'); capture_source(snapshot['url'],snapshot['minutes']*60,path,MODES[snapshot.get('performance','Inteligente')][1]); consecutive=0
-                    q.put((path,datetime.datetime.now()-datetime.timedelta(seconds=snapshot['minutes']*60),snapshot)); update(captured=stats['captured']+1,capture='Intervalo guardado',error='')
+                    q.put((path,datetime.datetime.now()-datetime.timedelta(seconds=snapshot['minutes']*60),snapshot)); cycle_captured+=1; update(captured=stats['captured']+1,capture='Intervalo guardado',error='')
                 except Exception as e:
                     safe_unlink(path); consecutive+=1
                     if access_restricted(e):
@@ -339,6 +406,16 @@ def monitor(cfg):
                     q.task_done()
             if prev_path is not None: safe_unlink(prev_path)
             thread.join()
+        # Reinicio limpio (v2.2.3): la carpeta temporal ya se limpió
+        # al salir del `with`. Pausa de 10 s y arranque nuevo con la
+        # misma configuración; los contadores se guardan antes, así
+        # la interfaz no vuelve a cero. Si el usuario detuvo el
+        # monitor durante la pausa, fresh_restart no reinicia.
+        # os.execv reemplaza el proceso: el `finally` no se ejecuta.
+        if cycle['restart_due'] and not STOP.exists():
+            update(capture='Pausa: reinicio limpio en 10 s…',analysis='Reinicio limpio: pausa y arranque nuevo')
+            save_totals(ROOT,stats['clips'],stats['captured'])
+            fresh_restart(ROOT)
     except Exception as e: done.set(); update(error=report('Monitor',e))
     finally: update(running=False,capture='Detenido',analysis='Finalizado' if stats['clips'] else ('Error: sin clips generados' if stats['error'] else 'Sin clips generados'))
 if __name__=='__main__':

@@ -1,3 +1,36 @@
+# AutoClip AI v2.2.3 — Reinicio limpio cada 2 (anti-desfase)
+
+A petición del usuario: después de los 2 primeros, los demás clips
+salían desincronizados. El desfase crece con la sesión, así que la
+herramienta ahora no sigue con el estado acumulado: cada 2
+intervalos en directo (o cada 2 clips en video publicado) hace una
+pausa y arranca de nuevo como recién iniciada.
+
+- **En directo (monitor):** el productor captura 2 intervalos y se
+  detiene; el consumidor termina los pendientes; la herramienta
+  guarda los contadores en `monitor_totals.json`, descansa 10 s y
+  se relanza a sí misma (`os.execv`, mismo proceso, misma
+  configuración). Al arrancar retoma los contadores, así la
+  interfaz no vuelve a cero. Si el usuario detiene el monitor
+  durante la pausa, no se reinicia. Un arranque manual nuevo
+  borra los contadores acumulados.
+- **Video publicado:** cada 2 clips, pausa de 5 s, se recarga el
+  modelo de voz y se vuelve a medir el desfase de la fuente.
+- **Límite honesto:** en la pausa de 10 s del directo no se
+  captura nada — esos 10 s del vivo se pierden. Y al reiniciar se
+  pierde la memoria de qué momentos ya se exportaron, así que un
+  momento justo en el corte entre ciclos podría salir duplicado
+  una vez. No es una corrección del desfase en sí: es arrancar
+  limpio para que no se acumule.
+
+Para aplicar: detener el monitor, extraer este ZIP sobre la
+instalación anterior conservando .venv y clips, ejecutar
+INICIAR.bat. Pruebas: `python -m unittest test_clean_restart
+test_session_control test_sync test_overlap` (27 en total: 22
+anteriores + 5 nuevas).
+
+---
+
 # AutoClip AI v2.2.0-open — Código abierto y gratis (MIT)
 
 La v2.1.0 de venta cerrada queda sustituida: **ya no se vende**.
