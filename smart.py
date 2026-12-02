@@ -3,7 +3,7 @@ import subprocess, math, shutil
 import numpy as np
 import psutil
 from pathlib import Path
-MODES={'Inteligente':(1,720,2,75),'Económico':(.5,480,1,65),'Equilibrado':(1,720,2,80),'Alto rendimiento':(2,1080,4,90)}
+MODES={'Inteligente':(1,1080,2,75),'Económico':(.5,480,1,65),'Equilibrado':(1,720,2,80),'Alto rendimiento':(2,1080,4,90)}
 def resources():
     return dict(cpu=psutil.cpu_percent(),ram=psutil.virtual_memory().percent,free=round(shutil.disk_usage(Path(__file__).parent).free/1024**3,1))
 def scan(path,total,cfg):
