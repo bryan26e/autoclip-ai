@@ -256,7 +256,7 @@ with st.container():
         st.caption('Los clips se eliminan automáticamente después de 24 horas.')
         # Facebook queue: today's clips, ready to schedule on Facebook.
         st.subheader('Cola para Facebook', anchor='cola-facebook')
-        st.caption('Reels para tu página de Facebook: texto corto con una pregunta y hashtags, cada ~90 minutos, el mejor clip a las 21:00. Son clips reales, sin etiqueta de contenido generado con IA. El texto final en inglés se revisa al programar.')
+        st.caption('Reels listos para tu página: texto corto con una pregunta y hashtags, cada ~90 minutos, el mejor clip a las 21:00. Hecha para cliperos: son clips reales, sin etiqueta de contenido generado con IA. El texto final en inglés se revisa al programar.')
         if st.button('Generar cola de hoy', key='build-queue'):
             manifest = build_queue([dict(m, file=str(f)) for f, m, k in rows])
             path = save_manifest(manifest, OUT)
